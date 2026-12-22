@@ -1,0 +1,70 @@
+services:
+  consul:
+    image: docker.io/hashicorp/consul:1.21
+    command: ["agent", "-dev", "-client=0.0.0.0"]
+    ports:
+      - "127.0.0.1:8500:8500"
+  mariadb:
+    image: docker.io/library/mariadb:11.8
+    environment:
+      MARIADB_RANDOM_ROOT_PASSWORD: "1"
+      MARIADB_DATABASE: Micro_ClientDB
+      MARIADB_USER: lab
+      MARIADB_PASSWORD: ${DB_PASSWORD:?Renseigner DB_PASSWORD}
+    volumes:
+      - db-data:/var/lib/mysql
+      - ./init-db.sql:/docker-entrypoint-initdb.d/10-schemas.sql:ro,Z
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 5s
+      timeout: 3s
+      retries: 15
+      start_period: 15s
+  client:
+    image: docker.io/library/eclipse-temurin:17-jre-alpine
+    command: ["java", "-jar", "/app.jar"]
+    environment:
+      CONSUL_HOST: consul
+      SERVICE_HOST: client
+      DB_HOST: mariadb
+      DB_USER: lab
+      DB_PASSWORD: ${DB_PASSWORD:?Renseigner DB_PASSWORD}
+    volumes:
+      - ./client/target/client-1.0.0.jar:/app.jar:ro,Z
+    depends_on:
+      consul:
+        condition: service_started
+      mariadb:
+        condition: service_healthy
+  car:
+    image: docker.io/library/eclipse-temurin:17-jre-alpine
+    command: ["java", "-jar", "/app.jar"]
+    environment:
+      CONSUL_HOST: consul
+      SERVICE_HOST: car
+      DB_HOST: mariadb
+      DB_USER: lab
+      DB_PASSWORD: ${DB_PASSWORD:?Renseigner DB_PASSWORD}
+      CLIENT_GATEWAY_URL: http://gateway:8888/service-client
+    volumes:
+      - ./car/target/car-1.0.0.jar:/app.jar:ro,Z
+    depends_on:
+      consul:
+        condition: service_started
+      mariadb:
+        condition: service_healthy
+  gateway:
+    image: docker.io/library/eclipse-temurin:17-jre-alpine
+    command: ["java", "-jar", "/app.jar"]
+    environment:
+      CONSUL_HOST: consul
+      SERVICE_HOST: gateway
+    ports:
+      - "127.0.0.1:8888:8888"
+    volumes:
+      - ./gateway/target/gateway-1.0.0.jar:/app.jar:ro,Z
+    depends_on:
+      consul:
+        condition: service_started
+volumes:
+  db-data:
